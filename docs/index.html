@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DemonStar 跨平台移植方案</title>
+<meta name="description" content="DemonStar / DemonStar: Secret Missions 1 静态重编译项目的跨平台移植方案：host 层契约、SDL2 与 Android 路线、风险与验收。">
+<style>
+:root {
+  --fg: #1f2328; --bg: #ffffff; --muted: #59636e; --line: #d1d9e0;
+  --code-bg: #f6f8fa; --link: #0969da; --accent: #0b3d91;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6edf3; --bg: #0d1117; --muted: #9198a1; --line: #3d444d;
+    --code-bg: #161b22; --link: #4493f8; --accent: #6ea8fe;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC",
+        "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Helvetica, Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+header.site {
+  border-bottom: 1px solid var(--line); padding: 14px 0; background: var(--code-bg);
+}
+header.site .inner {
+  max-width: 900px; margin: 0 auto; padding: 0 20px;
+  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+}
+header.site a.brand { color: var(--fg); font-weight: 650; text-decoration: none; }
+header.site .links { margin-left: auto; display: flex; gap: 16px; font-size: 14px; }
+header.site .links a { color: var(--muted); text-decoration: none; }
+header.site .links a:hover { color: var(--link); }
+main { max-width: 900px; margin: 0 auto; padding: 32px 20px 96px; }
+h1, h2, h3, h4 { line-height: 1.3; margin: 1.6em 0 .6em; font-weight: 650; }
+h1 { font-size: 2em; margin-top: 0; padding-bottom: .3em; border-bottom: 1px solid var(--line); }
+h2 { font-size: 1.45em; padding-bottom: .25em; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.18em; }
+a { color: var(--link); }
+p, ul, ol, blockquote, table, pre { margin: 0 0 1em; }
+ul, ol { padding-left: 1.6em; }
+li + li { margin-top: .3em; }
+blockquote {
+  margin-left: 0; padding: .2em 1em; color: var(--muted);
+  border-left: 4px solid var(--line);
+}
+code {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: .88em; background: var(--code-bg); padding: .15em .4em; border-radius: 5px;
+}
+pre {
+  background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto;
+}
+pre code { background: none; padding: 0; font-size: .85em; line-height: 1.55; }
+table {
+  border-collapse: collapse; width: 100%; display: block; overflow-x: auto;
+  font-size: .94em;
+}
+th, td { border: 1px solid var(--line); padding: 7px 11px; text-align: left; vertical-align: top; }
+th { background: var(--code-bg); font-weight: 650; white-space: nowrap; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2.2em 0; }
+footer.site {
+  border-top: 1px solid var(--line); color: var(--muted); font-size: 14px;
+  padding: 20px; text-align: center;
+}
+.toc { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 20px; margin-bottom: 2em; font-size: .94em; }
+.toc ul { margin: .4em 0; }
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  h1 { font-size: 1.6em; }
+  main { padding: 20px 16px 64px; }
+}
+</style>
+</head>
+<body>
+<header class="site"><div class="inner">
+  <a class="brand" href="./">DemonStar 跨平台移植方案</a>
+  <span class="links">
+    <a href="https://github.com/zay448345045/ps-vita-recomp-demonstar">GitHub</a>
+    <a href="https://atomgit.com/aztcd/demonstar">AtomGit</a>
+  </span>
+</div></header>
+<main>
+<hr />
+<p>AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 67ecc5f9027937a2f9d24dfa6fa9da42_cffb4d0e040011f2b8f452540038ca45
+    ReservedCode1: jvAMIaDLREMMkWvbQgqL1Y5WBig4onfNjSm2ruAAKtxE5AgVEiGieZoKgswZAkhRkA0WB7bYGwc07/S6ITGeTl7ho3LzgbEVDGzNs4VfRAAKT55S7fN3J9G+gEPdG8DKa/UxRTGn+sDMrRgnmQSnzj9/desh6TKeXcw4k82bpr5qBC10ex+wkkCBpJ4=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 67ecc5f9027937a2f9d24dfa6fa9da42_cffb4d0e040011f2b8f452540038ca45
+    ReservedCode2: jvAMIaDLREMMkWvbQgqL1Y5WBig4onfNjSm2ruAAKtxE5AgVEiGieZoKgswZAkhRkA0WB7bYGwc07/S6ITGeTl7ho3LzgbEVDGzNs4VfRAAKT55S7fN3J9G+gEPdG8DKa/UxRTGn+sDMrRgnmQSnzj9/desh6TKeXcw4k82bpr5qBC10ex+wkkCBpJ4=</p>
+<hr />
+<h1 id="demonstar">DemonStar 跨平台移植方案</h1>
+<blockquote>
+<p>基于 <code>disp06/ps-vita-recomp-demonstar</code>（v1.05，2026-12-15）源码实测分析
+编写日期：2026-12-30</p>
+</blockquote>
+<hr />
+<h2 id="0">0. 结论先行</h2>
+<p><strong>这个项目离"跨平台"只差一个 host 层。</strong> 游戏逻辑已经通过 x86→C 静态重编译变成平台无关的纯 C，Win32/DirectX 被重写成约 20 个 .c 文件的自研运行时，所有平台差异被收敛在 <code>rt/host.h</code> 的 <strong>11 个函数 + 1 个输入结构体</strong>里。</p>
+<p>因此：</p>
+<table>
+<thead>
+<tr>
+<th>事项</th>
+<th>判断</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>是否需要改重编译产物 <code>gen/*.c</code></td>
+<td>不需要（几百 MB 的机械翻译代码，与平台无关）</td>
+</tr>
+<tr>
+<td>是否需要改 Win32 运行时 <code>rt/*.c</code></td>
+<td>基本不需要（ddraw/dsound/kernel32 只通过 host.h 出海）</td>
+</tr>
+<tr>
+<td>移植实际工作量</td>
+<td>= 新写一个 <code>host_xxx.c</code>（400~900 行）+ 一个构建脚本</td>
+</tr>
+<tr>
+<td>桌面三平台（Win/Linux/macOS）</td>
+<td>一套 SDL2 host 全覆盖，1~2 人日</td>
+</tr>
+<tr>
+<td>Android</td>
+<td>在 SDL2 host 基础上加 Gradle/NDK + 触控，4~7 人日 + 真机调优</td>
+</tr>
+<tr>
+<td>最大硬约束</td>
+<td>必须自备原版 <code>ds.exe</code>，且 MD5 必须匹配，否则重编译出的 C 代码与运行时校验对不上</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="1">1. 法律与分发边界（先明确，避免踩坑）</h2>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>技术性质</td>
+<td>静态重编译（AOT 二进制翻译），不是模拟器、不是源码反编译；生成的是把原始 x86 指令逐函数翻译出的 C 代码</td>
+</tr>
+<tr>
+<td>游戏本体</td>
+<td>仓库<strong>不含</strong>游戏文件。<code>games/ds1</code>、<code>games/sm1</code> 只有 <code>.keep</code> 占位</td>
+</tr>
+<tr>
+<td>可分发内容</td>
+<td>只能分发 host 层代码、构建脚本、运行时替换代码；<strong>不得</strong>分发 <code>ds.exe</code>、<code>*.glb</code>、音色库以外的商业素材</td>
+</tr>
+<tr>
+<td>第三方组件</td>
+<td>TinySoundFont（MIT）；GeneralUser GS 音色库另带许可，打包时须随包附带 <code>LICENSES.txt</code></td>
+</tr>
+</tbody>
+</table>
+<p>原版文件指纹（来自仓库 README，仅这两个 MD5 版本能通过运行时校验）：</p>
+<table>
+<thead>
+<tr>
+<th>游戏</th>
+<th>文件</th>
+<th>MD5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DemonStar（1998, Win95）</td>
+<td><code>PROGRAM/ds.exe</code></td>
+<td><code>a84f0408db9e46204226688f71e10b70</code></td>
+</tr>
+<tr>
+<td>DemonStar: Secret Missions 1（2002）</td>
+<td><code>ds.exe</code></td>
+<td><code>1fc3b043f0c881062ced47a64bf92737</code></td>
+</tr>
+</tbody>
+</table>
+<p>额外资源文件清单（来自 <code>Makefile.vita</code> 的 <code>GAME_FILES</code>）：</p>
+<ul>
+<li>ds1：<code>ds.exe</code>、<code>Game.glb</code>、<code>Game2.glb</code></li>
+<li>sm1：<code>ds.exe</code>、<code>Game.glb</code>、<code>GAME2.glb</code>、<code>Game3.glb</code>、<code>game1.glb</code>、<code>demon1.ifr</code>、<code>player1.bmp</code>、<code>player2.bmp</code></li>
+</ul>
+<blockquote>
+<p>注意 sm1 的文件名大小写不统一（<code>Game.glb</code> / <code>GAME2.glb</code> 并存），而 <code>kernel32.c</code> 走的是 <code>host_game_dir()</code> + fopen 路径查找，Windows 上不区分大小写、Linux/Android 上区分。<strong>跨平台时这里必须做一次大小写不敏感的路径兜底</strong>，否则 SM1 会在 Linux 上找不到资源。这是现有代码里最容易踩的第一个坑。</p>
+</blockquote>
+<hr />
+<h2 id="2">2. 代码分层与数据流</h2>
+<pre class="codehilite"><code>ds.exe (x86 PE, 1998)
+   │  tools/pe.py        递归下降 + 数据段代码指针 + 空洞填充 + MSVC switch 表 → 找出全部函数
+   │  tools/recomp.py    每个函数翻译成一个 C 函数，寄存器=局部变量，标志位惰性求值，
+   │                     x87 用 double 模拟，导入表变成对运行时的直接调用，间接调用走分派表
+   ▼
+gen/ds1_code*.c + gen/ds1_tables.c   (平台无关)
+gen/stubs.c / gen/*_shims.txt        (由 gen_stubs.py 生成)
+   │
+   ├── rt/rt_core.c        guest 内存池（64MB MEM）+ 寄存器上下文 + FPU 状态
+   ├── rt/kernel32.c       文件、注册表、堆、时间 → host_game_dir()/host_save_dir()
+   ├── rt/user32.c        窗口、消息、键盘状态
+   ├── rt/gdi32.c         字体、位图
+   ├── rt/ddraw.c          8bpp 调色板表面 → flip 时调 host_present(pix,w,h,pitch,pal)
+   ├── rt/dsound.c        软件混音，音频线程拉 audio_mix(out, frames)
+   ├── rt/dinput.c         键盘/手柄状态
+   ├── rt/winmm.c          MIDI 播放 → synth_tsf.c（TinySoundFont）
+   ├── rt/netplay.c        双人锁步联机，rt_poll_input → host_poll()
+   └── rt/main.c           入口：分配 guest 内存、LoadPE、rt_init、跳进游戏 entry
+   │
+   ▼
+rt/host.h  ← 唯一平台边界
+   ├── rt/host_vita.c      PS Vita（sceDisplay / SceAudio / SceCtrl）
+   └── rt/host_linux.c     现状：headless 自动化测试host（脚本输入 + 帧导出 + WAV 录制 + UDP 联机），无窗口
+</code></pre>
+
+<p>关键点：仓库里已有的 <code>host_linux.c</code> <strong>不是</strong>给玩家用的 Linux 版，它是给 CI 和联机对拍用的无窗口测试宿主。真正对外的"跨平台版"需要新写。</p>
+<hr />
+<h2 id="3-host">3. 移植契约：host 层接口清单</h2>
+<p>全部声明在 <code>rt/host.h</code>，新平台只要把这几个符号填满，就能链接出完整游戏。</p>
+<h3 id="31">3.1 必须实现</h3>
+<table>
+<thead>
+<tr>
+<th>接口</th>
+<th>语义</th>
+<th>实现要点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>void host_vlog(const char *fmt, va_list)</code></td>
+<td>日志输出</td>
+<td>落文件 + stderr；Vita 版写 <code>ux0:data/DemonStar/log.txt</code></td>
+</tr>
+<tr>
+<td><code>void host_fatal(const char *msg)</code></td>
+<td>致命错误，带 <code>noreturn</code></td>
+<td>弹消息框（桌面）/ 打日志后 abort</td>
+</tr>
+<tr>
+<td><code>uint32_t host_ticks_ms(void)</code></td>
+<td>毫秒单调时钟</td>
+<td>必须单调，直接决定游戏速度与联机锁步</td>
+</tr>
+<tr>
+<td><code>uint64_t host_ticks_us(void)</code></td>
+<td>微秒单调时钟</td>
+<td><code>rt_us/rt_ms/rt_advance_us</code> 的底层</td>
+</tr>
+<tr>
+<td><code>void host_sleep_ms(uint32_t)</code></td>
+<td>睡眠</td>
+<td>帧率节流用</td>
+</tr>
+<tr>
+<td><code>const char *host_game_dir(void)</code></td>
+<td>游戏资源目录</td>
+<td>只读；<code>kernel32.c</code> 会拼 <code>newstuff</code> 子目录</td>
+</tr>
+<tr>
+<td><code>const char *host_save_dir(void)</code></td>
+<td>存档目录</td>
+<td>可写，不存在要创建</td>
+</tr>
+<tr>
+<td><code>void host_video_init(int w, int h)</code></td>
+<td>视频初始化</td>
+<td>建窗口/上下文，只在尺寸变化时重建</td>
+</tr>
+<tr>
+<td><code>void host_present(const uint8_t *pix, int w, int h, int pitch, const uint32_t *pal)</code></td>
+<td><strong>核心</strong>：提交一帧 8bpp 索引帧 + 256 项调色板（<code>0x00RRGGBB</code>）</td>
+<td>需自己做调色板展开、缩放、呈现</td>
+</tr>
+<tr>
+<td><code>void host_audio_init(void)</code></td>
+<td>音频初始化</td>
+<td>起独立线程或开设备回调</td>
+</tr>
+<tr>
+<td><code>void host_audio_lock/unlock(void)</code></td>
+<td>混音缓冲互斥</td>
+<td>mutex；<code>audio_mix()</code> 由运行时实现，host 只负责拉</td>
+</tr>
+<tr>
+<td><code>void host_poll(host_input_t *in)</code></td>
+<td>输入轮询，每帧一次</td>
+<td>填 <code>HB_*</code> 位掩码 + 双人</td>
+</tr>
+</tbody>
+</table>
+<p><code>host_input_t</code> 结构体（已在 host.h 定死，跨平台不要改）：</p>
+<pre class="codehilite"><code class="language-c">typedef struct {
+    uint32_t buttons;   /* HB_UP/DOWN/LEFT/RIGHT/FIRE/BOMB/START/SELECT/L/R/TRIANGLE/SQUARE */
+    int ax, ay;         /* 左摇杆 -128..127 */
+    int quit;           /* 置 1 让游戏退出 */
+    int touch, tx, ty;  /* 触摸（当前未使用，Android 可启用） */
+    int p2_present;     /* 第二手柄在位 */
+    uint32_t buttons2;
+    int ax2, ay2;
+} host_input_t;
+</code></pre>
+
+<h3 id="32">3.2 可选实现（不实现则有降级路径）</h3>
+<table>
+<thead>
+<tr>
+<th>接口</th>
+<th>用途</th>
+<th>缺失后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>const char *host_soundfont_path(void)</code></td>
+<td>返回 <code>GeneralUser-GS.sf2</code> 路径（<code>synth_tsf.c</code> 调用）</td>
+<td>链接 <code>rt/synth_null.c</code> 即可，游戏静音但可玩</td>
+</tr>
+<tr>
+<td><code>int host_net_send(const void*, int)</code> / <code>int host_net_recv(void*, int)</code></td>
+<td>双人锁步联机，UDP</td>
+<td>无联机，单机功能不受影响</td>
+</tr>
+</tbody>
+</table>
+<p>音频规格固定：<strong>44100 Hz、立体声、s16</strong>（<code>HOST_AUDIO_RATE</code>），host 侧拉帧。</p>
+<hr />
+<h2 id="4">4. 关键实现难点与处理方案</h2>
+<h3 id="41-8bpp-60">4.1 8bpp 调色板呈现（工作量的 60%）</h3>
+<p><code>pal</code> 是 256 项 <code>0x00RRGGBB</code>，需要展开成 32 位再上屏。两种做法：</p>
+<ul>
+<li><strong>推荐（简单可靠）</strong>：<code>SDL_PIXELFORMAT_ARGB8888</code> + <code>SDL_TEXTUREACCESS_STREAMING</code>，每帧在 host 侧做 <code>dst[x] = 0xFF000000u | pal[src[x]]</code>，再 <code>SDL_UpdateTexture</code>。</li>
+<li><strong>更快（Android 低端芯片）</strong>：预先把 256 色调色板展开成查找表（<code>uint32_t lut[256]</code>，调色板变了才重建），逐像素查表；逐行处理时注意 <code>pitch</code> 而非 <code>w*1</code> 作为源行跨度。</li>
+</ul>
+<p>缩放策略沿用 Vita 的三档（启动器里可选），桌面建议映射成：原像素 1:1（整数倍）、4:3 拉伸、铺满窗口。</p>
+<h3 id="42">4.2 音频线程模型</h3>
+<p>不要在主线程里同步混音。正确顺序：</p>
+<ol>
+<li><code>host_audio_init()</code> 打开音频设备（SDL2：<code>SDL_OpenAudioDevice</code> + <code>SDL_QueueAudio</code>，或直接给 callback）。</li>
+<li>混音在线程/回调里跑：<code>host_audio_lock(); audio_mix(buf, frames); host_audio_unlock();</code></li>
+<li>锁只保护混音缓冲；<strong>不要</strong>在锁内做设备 I/O，否则 Android 上会掉帧爆音。</li>
+</ol>
+<h3 id="43-vita">4.3 输入映射要重新设计（不能照抄 Vita 表）</h3>
+<p>Vita 版为了手柄按键稀缺，把 <code>HB_TRIANGLE</code> 映射成 Enter、<code>HB_SELECT</code> 映射成 Esc、<code>HB_START</code> 映射成 F2。桌面/安卓有真实键盘或足够按键，应当重新映射：</p>
+<table>
+<thead>
+<tr>
+<th>功能</th>
+<th>桌面建议</th>
+<th>手柄</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>移动</td>
+<td>方向键 / WASD</td>
+<td>左摇杆 / 十字键</td>
+</tr>
+<tr>
+<td>开火</td>
+<td>Z / 空格</td>
+<td>A（南键）</td>
+</tr>
+<tr>
+<td>大招</td>
+<td>X</td>
+<td>B（东键）</td>
+</tr>
+<tr>
+<td>开始 / 暂停</td>
+<td>Enter</td>
+<td>START</td>
+</tr>
+<tr>
+<td>菜单 / 返回</td>
+<td>Esc</td>
+<td>BACK</td>
+</tr>
+<tr>
+<td>姓名输入</td>
+<td>L+方向键 / R 确认</td>
+<td>LB+方向键 / RB</td>
+</tr>
+</tbody>
+</table>
+<p>双人同屏（<code>buttons2</code>）建议做成：同一份输入集，手柄 2 或键盘右侧键位区。</p>
+<h3 id="44">4.4 时基与帧率</h3>
+<p><code>host_ticks_ms/us</code> 直接喂给游戏内部的 <code>rt_advance_us</code>，是游戏判定"现在几点"的唯一来源，也是联机锁步的前提。三平台都要求：</p>
+<ul>
+<li>用单调时钟（<code>clock_gettime(CLOCK_MONOTONIC)</code> / <code>QueryPerformanceCounter</code> / <code>clock_gettime</code> on Android）。</li>
+<li><strong>不要</strong>用墙钟，系统改时间会导致游戏卡死或双人失步。</li>
+</ul>
+<h3 id="45">4.5 存档与资源路径</h3>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th><code>host_game_dir()</code></th>
+<th><code>host_save_dir()</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td><code>./demonstar</code>（或可执行文件同级 <code>data/</code>）</td>
+<td><code>$XDG_DATA_HOME/demonstar</code> 或 <code>~/.local/share/demonstar</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td>exe 同级 <code>data\</code></td>
+<td><code>%APPDATA%\DemonStar\save</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>.app/Contents/Resources/data</code></td>
+<td><code>~/Library/Application Support/DemonStar</code></td>
+</tr>
+<tr>
+<td>Android</td>
+<td>首次启动从 assets 解压到 <code>filesDir/game</code></td>
+<td><code>filesDir/save</code></td>
+</tr>
+</tbody>
+</table>
+<p>Android 上 <code>kernel32.c</code> 用的是标准 fopen，所以资源<strong>必须先解压出 assets</strong>，不能直接按 assets 路径 fopen。</p>
+<h3 id="46-32-guest">4.6 32 位 guest 与宿主的边界</h3>
+<p>guest 内存是一块显式分配的 64MB 池（<code>GUEST_MEM_SIZE = 0x4000000</code>），游戏内部指针全是 32 位偏移。host 层收到的 <code>pix</code> 已经是宿主可直接读取的线性缓冲，但：</p>
+<ul>
+<li>严禁在 host 层把 guest 的 32 位"指针值"强转成宿主 <code>void*</code>（ARM64/Windows x64 都会崩）。</li>
+<li><code>host_present</code> 的 <code>pitch</code> 可能大于 <code>w</code>（表面填充对齐），必须按行拷贝。</li>
+</ul>
+<h3 id="47">4.7 编译器标志别丢</h3>
+<p>现有构建固定使用 <code>-fno-strict-aliasing -fwrapv</code>。重编译产物存在大量"依赖内存别名"和"有符号溢出回绕"的代码，去掉这两个标志在 GCC 12 / Clang 16 上会随机出错误逻辑，尤其在 <code>-O2</code> 以上。Android NDK 同理。</p>
+<h3 id="48-android">4.8 性能画像（Android 需要重点关注）</h3>
+<p>重编译产物本质是"把 x86 指令逐条翻译成 C"，没有做指令级优化，单核占用高。Vita（ARM Cortex-A9 444MHz 级别）能跑，说明预算宽松，但 Android 上仍建议：</p>
+<ul>
+<li>关掉不必要的 per-frame 日志与 trace（<code>rt_trace</code>）。</li>
+<li>SDL 音频线程不要和主循环抢核（Android 上绑小核或让系统调度）。</li>
+<li>不要盲目开 LTO：<code>gen/*_code*.c</code> 体量大，LTO 会让链接时间指数上升。</li>
+</ul>
+<hr />
+<h2 id="5">5. 分平台实施路线</h2>
+<h3 id="51-p0-sdl2-hostwindows-linux-macos">5.1 P0：桌面 SDL2 host（Windows / Linux / macOS 一套代码）</h3>
+<p><strong>新增文件</strong></p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>rt/host_sdl.c</code></td>
+<td>全部 host.h 接口的 SDL2 实现（预计 600~800 行）</td>
+</tr>
+<tr>
+<td><code>rt/host_sdl_net.c</code>（可选）</td>
+<td>BSD socket 版 <code>host_net_send/recv</code></td>
+</tr>
+<tr>
+<td><code>Makefile.sdl</code> 或 <code>CMakeLists.txt</code></td>
+<td>跨三平台构建</td>
+</tr>
+<tr>
+<td><code>data/</code> 目录约定</td>
+<td>放游戏文件与 sf2</td>
+</tr>
+</tbody>
+</table>
+<p><strong>核心结构（骨架示意）</strong></p>
+<pre class="codehilite"><code class="language-c">/* 视频 */
+static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex;
+static int tex_w, tex_h; static uint32_t lut[256]; static uint32_t last_pal_key;
+static uint32_t *rgba;
+
+void host_video_init(int w, int h) { /* SDL_Init(SDL_INIT_VIDEO|AUDIO|GAMECONTROLLER) ... */ }
+
+void host_present(const uint8_t *pix, int w, int h, int pitch, const uint32_t *pal) {
+    /* 1) 调色板变没变？变了重建 lut[i] = 0xFF000000u | pal[i]  */
+    /* 2) 逐行 src = pix + y*pitch; dst = rgba + y*w; dst[x] = lut[src[x]] */
+    /* 3) SDL_UpdateTexture / SDL_RenderCopy / SDL_RenderPresent */
+}
+
+/* 音频：开设备 → 独立线程拉 audio_mix */
+static void audio_thread(void *p) {
+    int16_t buf[1024 * 2];
+    while (running) {
+        host_audio_lock(); audio_mix(buf, 1024); host_audio_unlock();
+        SDL_QueueAudio(dev, buf, sizeof buf);
+        SDL_Delay(5);            /* 队列水位控制 */
+    }
+}
+
+void host_poll(host_input_t *in) { /* SDL_PollEvent + 键盘状态 + SDL_GameController */ }
+</code></pre>
+
+<p><strong>验证方式</strong>：先跑 headless 版本录一段输入脚本与帧导出，再跑 SDL 版喂同一脚本，逐帧比对 <code>host_present</code> 的输入一致性（不需要人工看画面）。</p>
+<p><strong>工作量</strong>：1~2 人日（含调试）。</p>
+<h3 id="52-p1android">5.2 P1：Android</h3>
+<p>在 P0 的 host_sdl.c 上做分支，主要增量：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>构建</td>
+<td>SDL2 官方 <code>SDL2-&lt;ver&gt;</code> + <code>android-project</code> 模板，NDK r26+，Gradle 8；<code>build.sh android</code> 输出 APK</td>
+</tr>
+<tr>
+<td>资源</td>
+<td>首次启动把 <code>assets/game/*</code> 解压到 <code>filesDir/game</code>，<code>host_game_dir()</code> 指向它</td>
+</tr>
+<tr>
+<td>存档</td>
+<td><code>filesDir/save</code>，<code>host_save_dir()</code></td>
+</tr>
+<tr>
+<td>输入</td>
+<td>触屏虚拟摇杆 + 开火/大招按钮 + 手势映射 START/SELECT；同时保留蓝牙手柄（SDL_GameController）</td>
+</tr>
+<tr>
+<td>显示</td>
+<td>8bpp→RGBA 用 NEON 优化的调色板查表；窗口铺满 + 三档缩放选择</td>
+</tr>
+<tr>
+<td>音频</td>
+<td>SDL2 audio（底层自动走 AAudio/OpenSL ES），44.1kHz 立体声</td>
+</tr>
+<tr>
+<td>生命周期</td>
+<td>onPause 时提示走游戏内"保存并退出"（重编译游戏无 savestate，不能暴力杀进程保存）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>主要风险</strong>：触控手感和缩放比例需要真机反复调；NDK 版本与 SDL2 版本匹配；<code>gen/*.c</code> 在 Clang 下的警告量与编译时间。</p>
+<p><strong>工作量</strong>：4~7 人日。</p>
+<h3 id="53-p2">5.3 P2 及以后可选目标</h3>
+<table>
+<thead>
+<tr>
+<th>目标</th>
+<th>增量</th>
+<th>优先级</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ARM Linux 掌机（RG35XX / TrimUI 类）</td>
+<td>仓库已有 <code>Makefile.armlinux</code> 雏形（arm-linux-gnueabihf + static），仍需补一个带 fbdev/DRM + ALSA 的 host</td>
+<td>中</td>
+</tr>
+<tr>
+<td>macOS 原生打包</td>
+<td>SDL2 host 直接复用，只加 .app 打包 + 签名 + 沙盒存档路径</td>
+<td>低</td>
+</tr>
+<tr>
+<td>WASM / Emscripten</td>
+<td>需处理 64MB 内存上限、pthread、MEMFS 资源挂载、音频中断回调</td>
+<td>低（可行性未验证）</td>
+</tr>
+<tr>
+<td>双人联机（跨平台互通）</td>
+<td><code>netplay.c</code> 已实现延迟锁步 + 校验和检测，只需 host 层补 UDP 收发的平台实现（桌面对 Vita 理论上可互通，需实测）</td>
+<td>中</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="6">6. 构建与自验证流程</h2>
+<h3 id="61">6.1 依赖</h3>
+<pre class="codehilite"><code class="language-bash"># 重编译链（必须）
+python3 -m pip install pefile capstone
+
+# 桌面构建
+gcc / clang &gt;= 12
+pkg-config + sdl2 开发包
+
+# 音色库（音乐）
+tools/fetch_soundfont.sh    # 拉 GeneralUser GS 的 .sf2
+</code></pre>
+
+<h3 id="62">6.2 步骤</h3>
+<pre class="codehilite"><code class="language-bash"># 1) 放好原版文件
+cp /path/to/DemonStar/PROGRAM/{ds.exe,Game.glb,Game2.glb} games/ds1/
+cp /path/to/DemonStarSM1/{ds.exe,Game.glb,game1.glb,GAME2.glb,Game3.glb,demon1.ifr,player1.bmp,player2.bmp} games/sm1/
+
+# 2) 重编译（不依赖图形环境，纯 CPU 工作）
+python3 tools/recomp.py games/ds1/ds.exe ds1 gen
+python3 tools/recomp.py games/sm1/ds.exe sm1 gen
+python3 tools/gen_stubs.py gen/ds1_shims.txt gen/sm1_shims.txt
+
+# 3) 无窗口冒烟测试
+./build.sh linux
+DS_GAME=ds1 DS_MAXTIME=20000 DS_DUMP_MS=1000 DS_FRAMES=./frames ./build/demonstar
+
+# 4) 桌面窗口版（新增后）
+./build.sh sdl
+</code></pre>
+
+<p><code>host_linux.c</code> 现成的调试开关（写测试用例时直接可用）：</p>
+<table>
+<thead>
+<tr>
+<th>环境变量</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DS_GAME=ds1|sm1</code></td>
+<td>选游戏</td>
+</tr>
+<tr>
+<td><code>DS_INPUT</code> / <code>DS_INPUT2</code></td>
+<td>输入脚本文件（<code>时间ms 按键位掩码</code> 每行）</td>
+</tr>
+<tr>
+<td><code>DS_FRAMES</code> / <code>DS_DUMP_MS</code></td>
+<td>帧导出目录 / 导出间隔</td>
+</tr>
+<tr>
+<td><code>DS_MAXTIME</code></td>
+<td>到时自动退出（毫秒）</td>
+</tr>
+<tr>
+<td><code>DS_BOT</code> 及 <code>DS_BOT_*</code></td>
+<td>自动演示挂机（含过菜单、打字、放炸弹）</td>
+</tr>
+<tr>
+<td><code>DS_WAV</code></td>
+<td>录一段混音结果做对拍</td>
+</tr>
+<tr>
+<td><code>DS_SF2</code></td>
+<td>指定音色库路径</td>
+</tr>
+<tr>
+<td><code>DS_NET=host:7777</code> / <code>join:7777</code></td>
+<td>本机双进程联机对拍</td>
+</tr>
+<tr>
+<td><code>DS_TRACE</code></td>
+<td>打开运行时逐指令 trace</td>
+</tr>
+</tbody>
+</table>
+<h3 id="63-ci">6.3 验收标准（建议写进 CI）</h3>
+<ol>
+<li><strong>行为不变量</strong>：同一输入脚本下，headless 版与 SDL 版导出的帧内容哈希一致 → 证明新 host 没有改变游戏逻辑。</li>
+<li><strong>联机一致性</strong>：两个进程用 <code>DS_NET</code> 跑 8 分钟，校验和零失步。</li>
+<li><strong>稳定性</strong>：连续跑 30 分钟无内存增长（guest 池固定，主要看 host 侧泄漏）。</li>
+<li><strong>音频</strong>：<code>DS_WAV</code> 输出与 Vita 版对比，仅允许 MIDI 合成器差异。</li>
+</ol>
+<hr />
+<h2 id="7">7. 风险登记表</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>风险</th>
+<th>影响</th>
+<th>概率</th>
+<th>缓解</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>资源文件名大小写不一致（sm1 的 <code>Game.glb</code>/<code>GAME2.glb</code>）</td>
+<td>SM1 在 Linux/Android 找不到资源直接崩</td>
+<td>高</td>
+<td>在 host 层做大小写不敏感查找兜底</td>
+</tr>
+<tr>
+<td>2</td>
+<td>用错 <code>ds.exe</code> 版本</td>
+<td>重编译产物与运行时校验不符，游戏逻辑错乱或崩</td>
+<td>中</td>
+<td>构建前校验 MD5，写进构建脚本</td>
+</tr>
+<tr>
+<td>3</td>
+<td>去掉 <code>-fwrapv/-fno-strict-aliasing</code></td>
+<td>随机性逻辑错误，极难排查</td>
+<td>中</td>
+<td>构建脚本固化，加注释锁定</td>
+</tr>
+<tr>
+<td>4</td>
+<td>音频线程与主循环抢锁</td>
+<td>爆音、掉帧</td>
+<td>中</td>
+<td>锁范围只覆盖 <code>audio_mix</code>；用队列水位控制</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Android 触控映射不佳</td>
+<td>可玩性差</td>
+<td>高</td>
+<td>提供布局自定义 + 蓝牙手柄优先</td>
+</tr>
+<tr>
+<td>6</td>
+<td>二进制体积（gen 产物 + 资源 + sf2）</td>
+<td>APK 偏大（Vita 版 VPK 已 37.9MB）</td>
+<td>中</td>
+<td>sf2 可选下载 / 降低音色库采样；资源压缩</td>
+</tr>
+<tr>
+<td>7</td>
+<td>无 savestate 能力</td>
+<td>Android 后台被杀会丢进度</td>
+<td>中</td>
+<td>依赖游戏内存档 + onPause 引导保存</td>
+</tr>
+<tr>
+<td>8</td>
+<td>联机跨平台键盘映射差异</td>
+<td>双人玩法不可用</td>
+<td>低</td>
+<td>锁步只传按键状态，映射在各自 host 层完成，天然解耦</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="8">8. 里程碑建议</h2>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>目标</th>
+<th>交付物</th>
+<th>预计</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M0</td>
+<td>用自备 ds.exe 跑通 headless，确认重编译链可用</td>
+<td><code>build/demonstar</code> + 帧导出</td>
+<td>0.5 人日</td>
+</tr>
+<tr>
+<td>M1</td>
+<td>SDL2 host 出窗口，能玩、能存、声音正常</td>
+<td><code>DemonStar.exe</code> / Linux 二进制 / .app</td>
+<td>1~2 人日</td>
+</tr>
+<tr>
+<td>M2</td>
+<td>手柄 + 双人同屏 + 缩放三档</td>
+<td>桌面发布包</td>
+<td>1 人日</td>
+</tr>
+<tr>
+<td>M3</td>
+<td>Android APK + 触控</td>
+<td>可安装 APK</td>
+<td>4~7 人日</td>
+</tr>
+<tr>
+<td>M4</td>
+<td>联机互通（桌面↔桌面，尝试桌面↔Vita）</td>
+<td>可选特性</td>
+<td>1~2 人日</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="9">9. 当前执行环境说明（务实提醒）</h2>
+<p>本侧为云端 Linux（TencentOS 4.6，kernel 6.6）：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>gcc 12.3 / python 3.11 / make / curl</td>
+<td>可用</td>
+</tr>
+<tr>
+<td>SDL2 开发库</td>
+<td><strong>未安装</strong>，需现场装或源码编译</td>
+</tr>
+<tr>
+<td>pefile / capstone</td>
+<td>未安装，<code>pip install</code> 即可</td>
+</tr>
+<tr>
+<td>原版 <code>ds.exe</code> 与 <code>*.glb</code></td>
+<td><strong>没有</strong>，无法在本侧完成重编译与实机验证</td>
+</tr>
+</tbody>
+</table>
+<p>也就是说：<strong>重编译链和桌面 host 的代码工作可以在本侧完成并编译，但"能玩"必须由你提供原版游戏文件</strong>。你把 <code>ds.exe</code>（以及上述 glb 资源）上传后，我可以直接在这边跑 M0，产出帧导出，再据此验证 M1 的 SDL host 是否行为一致。
+<em>（内容由AI生成，仅供参考）</em></p>
+</main>
+<footer class="site">
+  DemonStar 版权归 Mountain King Studios 所有，本项目与其无隶属关系。
+</footer>
+</body>
+</html>
