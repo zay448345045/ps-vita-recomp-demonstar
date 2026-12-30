@@ -7,11 +7,13 @@ file(GLOB RT_SOURCES ${ROOT}/rt/*.c)
 list(REMOVE_ITEM RT_SOURCES
     ${ROOT}/rt/host_linux.c
     ${ROOT}/rt/host_vita.c
-    ${ROOT}/rt/synth_null.c)
+    ${ROOT}/rt/synth_null.c
+    ${ROOT}/rt/stub_gen.c)
 
 file(GLOB GEN_SOURCES ${ROOT}/gen/*.c)
 if(NOT GEN_SOURCES)
-    message(WARNING "gen/*.c is empty: run tools/recomp.py against ds.exe to generate the recompiled game code")
+    message(WARNING "gen/*.c is empty: bundling placeholder game tables (run tools/recomp.py against ds.exe for a playable build)")
+    list(APPEND RT_SOURCES ${ROOT}/rt/stub_gen.c)
 endif()
 
 add_library(demonstar SHARED ${RT_SOURCES} ${GEN_SOURCES})
