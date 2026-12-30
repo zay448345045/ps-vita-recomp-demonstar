@@ -84,6 +84,12 @@ const char *host_save_dir(void) {
 const char *host_soundfont_path(void) {
     static char b[640];
     snprintf(b, sizeof b, "%s/%s/GeneralUser-GS.sf2", g_files, g_game_id);
+    /* the soundfont is packed once (under ds1) and shared by both games */
+    if (access(b, R_OK) != 0) {
+        static char shared[640];
+        snprintf(shared, sizeof shared, "%s/ds1/GeneralUser-GS.sf2", g_files);
+        if (access(shared, R_OK) == 0) return shared;
+    }
     return b;
 }
 
