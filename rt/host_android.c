@@ -212,14 +212,14 @@ static void handle_key(AInputEvent *ev) {
     int32_t action = AKeyEvent_getAction(ev);
     if (kc == AKEYCODE_BACK) {
         /* back acts as SELECT/ESC; holding it for a while quits */
-        if (action == AKEY_ACTION_DOWN && AKeyEvent_getRepeatCount(ev) >= 20) g_stop = 1;
+        if (action == AKEY_EVENT_ACTION_DOWN && AKeyEvent_getRepeatCount(ev) >= 20) g_stop = 1;
         return;
     }
     uint32_t bit = key_to_btn(kc);
     if (!bit) return;
     pthread_mutex_lock(&g_in_mtx);
-    if (action == AKEY_ACTION_DOWN) g_btn |= bit;
-    else if (action == AKEY_ACTION_UP) g_btn &= ~bit;
+    if (action == AKEY_EVENT_ACTION_DOWN) g_btn |= bit;
+    else if (action == AKEY_EVENT_ACTION_UP) g_btn &= ~bit;
     pthread_mutex_unlock(&g_in_mtx);
 }
 
