@@ -1,0 +1,132 @@
+name: Sync release to AtomGit
+
+# 把 GitHub Release 的资产直传到 AtomGit Releases，落在 tools.md 记录的策略上：
+# runner 内直传 GitHub Release，再以 GitHub 为源同步到 AtomGit。
+#
+# 需要仓库 secret：
+#   ATOMGIT_TOKEN   AtomGit 个人访问令牌（ag-cli 使用）
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要同步的标签，例如 v1.06-android'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atomgit-sync-${{ github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Mirror release assets to AtomGit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ATOMGIT_REPO: aztcd/demonstar
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Resolve tag
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          [ -n "$TAG" ] || { echo "::error::未解析到标签"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+
+      - name: Install ag-cli
+        run: npm install -g @hust-open-atom-club/atomgit-cli
+
+      - name: Authenticate AtomGit
+        run: |
+          set -euo pipefail
+          if [ -z "${ATOMGIT_TOKEN:-}" ]; then
+            echo "::error::缺少 ATOMGIT_TOKEN，请在 Settings > Secrets 中添加。"
+            exit 1
+          fi
+          printf '%s' "$ATOMGIT_TOKEN" | ag auth login --with-token --force
+          ag auth status
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+
+      - name: Download GitHub release assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "${{ steps.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --dir dist || echo "::warning::该 Release 无非源码资产，仅同步说明。"
+          ls -l dist || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch release notes
+        run: |
+          set -euo pipefail
+          gh release view "${{ steps.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --json body --jq '.body // ""' > notes.md
+          printf '\n\n---\n由 GitHub Actions 从 GitHub Release 同步。\n' >> notes.md
+          wc -c notes.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create or update AtomGit release
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          if ag release view "$ATOMGIT_REPO" "$TAG" > /dev/null 2>&1; then
+            ag release edit "$ATOMGIT_REPO" "$TAG" --body-file notes.md
+            echo "已更新 AtomGit Release $TAG"
+          else
+            ag release create "$ATOMGIT_REPO" "$TAG" \
+              --name "$TAG" \
+              --body-file notes.md
+            echo "已创建 AtomGit Release $TAG"
+          fi
+
+      - name: Upload assets
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          shopt -s nullglob
+          files=(dist/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::notice::无资产需要上传。"
+            exit 0
+          fi
+          for f in "${files[@]}"; do
+            echo "uploading $f"
+            ag release upload "$ATOMGIT_REPO" "$TAG" "$f"
+          done
+
+      - name: Verify
+        run: |
+          set -euo pipefail
+          ag release view "$ATOMGIT_REPO" "${{ steps.meta.outputs.tag }}"
+          {
+            echo "## AtomGit 同步结果"
+            echo ""
+            echo "- 标签：\`${{ steps.meta.outputs.tag }}\`"
+            echo "- 源仓库：\`${{ github.repository }}\`"
+            echo "- 目标仓库：\`$ATOMGIT_REPO\`"
+          } >> "$GITHUB_STEP_SUMMARY"
