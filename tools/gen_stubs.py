@@ -42,11 +42,29 @@ def cpp_argbytes(nm):
 
 impl = set()
 import glob
-for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','rt','*.c')):
-    for m in re.finditer(r'SHIM\((\w+),\s*(\w+),', open(f).read()):
+# The handlers used to live in ../rt/*.c; after the unified tree landed they are
+# split over core/, mod/, debug/ and hosts/.  Scanning only the old directory
+# left every already-implemented import in gen/stubs.c as well, which produced
+# "multiple definition of imp_*" at link time.  Walk every source directory that
+# can own a SHIM()/imp_ definition instead of a single hard-coded path.
+_here = os.path.dirname(os.path.abspath(__file__))
+_root = os.path.normpath(os.path.join(_here, '..'))
+_sources = []
+for _d in ('core', 'mod', 'debug', 'hosts', 'tools', 'rt'):
+    _p = os.path.join(_root, _d)
+    if not os.path.isdir(_p):
+        continue
+    _sources.extend(glob.glob(os.path.join(_p, '**', '*.c'), recursive=True))
+for f in sorted(set(_sources)):
+    try:
+        text = open(f, encoding='utf-8', errors='replace').read()
+    except OSError:
+        continue
+    for m in re.finditer(r'SHIM\((\w+),\s*(\w+),', text):
         impl.add('imp_%s_%s' % (m.group(1), m.group(2)))
-    for m in re.finditer(r'void (imp_\w+)\(void\)', open(f).read()):
+    for m in re.finditer(r'void (imp_\w+)\(void\)', text):
         impl.add(m.group(1))
+sys.stderr.write('gen_stubs: %d import(s) already implemented\n' % len(impl))
 out = ['#include "rt.h"']
 seen=set()
 for fn in sys.argv[1:]:

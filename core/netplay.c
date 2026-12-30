@@ -18,6 +18,13 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#if defined(_WIN32)
+#include <direct.h>
+#define ds_mkdir_one(p) _mkdir(p)     /* MinGW/MSVC take no mode argument */
+#else
+#define ds_mkdir_one(p) mkdir((p), 0777)
+#endif
+
 #define NP_MAGIC   0x504e5344u   /* 'DSNP' */
 #define NP_VERSION 3
 #define FRAME_US   16667
@@ -264,7 +271,7 @@ static void set_session_dirs(int game) {
     extern const char *g_game_id;
     g_game_id = games[game].id;
     snprintf(g_save_dir_override, sizeof g_save_dir_override, "%s/net", host_save_dir());
-    mkdir(g_save_dir_override, 0777);
+    ds_mkdir_one(g_save_dir_override);
 }
 
 /* host: wait for a player, send the session.  Returns 0 when the game can start. */

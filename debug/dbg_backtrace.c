@@ -16,6 +16,13 @@
 
 #define DBG_MAX_FRAMES 64
 
+/* VitaSDK ships a bare newlib: neither <execinfo.h> nor dladdr() exists, and
+ * there is no <unwind.h> worth relying on.  Capture degrades to "no frames",
+ * which dbg_backtrace_dump/crash reports already render as unavailable. */
+#if defined(__vita__) || defined(__PSP2__)
+#define DBG_NO_EXECINFO 1
+#endif
+
 #if defined(_WIN32)
 
 #include <windows.h>
@@ -51,6 +58,8 @@ int dbg_symbolize(void *addr, char *out, size_t cap) {
 #if defined(__ANDROID__)
 #include <unwind.h>
 #include <dlfcn.h>
+#elif defined(DBG_NO_EXECINFO)
+/* no unwinder, no dlfcn: see DBG_NO_EXECINFO above */
 #else
 #include <execinfo.h>
 #include <dlfcn.h>
@@ -74,7 +83,10 @@ static _Unwind_Reason_Code unwind_cb(struct _Unwind_Context *ctx, void *arg) {
 
 int dbg_backtrace(void **frames, int max_frames) {
     if (!frames || max_frames <= 0) return 0;
-#if defined(__ANDROID__)
+#if defined(DBG_NO_EXECINFO)
+    (void)max_frames;
+    return 0;
+#elif defined(__ANDROID__)
     unwind_state_t st = { frames, max_frames > DBG_MAX_FRAMES ? DBG_MAX_FRAMES : max_frames, 0 };
     _Unwind_Backtrace(unwind_cb, &st);
     return st.count;
@@ -87,7 +99,7 @@ int dbg_backtrace(void **frames, int max_frames) {
 int dbg_symbolize(void *addr, char *out, size_t cap) {
     if (!out || cap == 0) return 0;
     out[0] = '\0';
-#if defined(__USE_GNU) || defined(_GNU_SOURCE) || defined(__ANDROID__)
+#if (defined(__USE_GNU) || defined(_GNU_SOURCE) || defined(__ANDROID__)) && !defined(DBG_NO_EXECINFO)
     Dl_info info;
     if (dladdr(addr, &info) && info.dli_fname) {
         const char *mod = strrchr(info.dli_fname, '/');
@@ -106,3 +118,24 @@ int dbg_symbolize(void *addr, char *out, size_t cap) {
 }
 
 #endif /* _WIN32 */
+
+/* dbg_backtrace_dump - print a symbolised trace to stderr.
+ *
+ * dbg.h has advertised this entry point since the first drop but only
+ * dbg_backtrace()/dbg_symbolize() were ever implemented, so every caller
+ * (rt.c abort paths, mod_smoke, crash smoke) failed to link. */
+void dbg_backtrace_dump(int skip) {
+    void *frames[DBG_MAX_FRAMES];
+    int n = dbg_backtrace(frames, DBG_MAX_FRAMES);
+    if (skip < 0) skip = 0;
+    if (n <= skip) {
+        fputs("  (no frames)\n", stderr);
+        return;
+    }
+    for (int i = skip; i < n; i++) {
+        char sym[512];
+        dbg_symbolize(frames[i], sym, sizeof sym);
+        fprintf(stderr, "  #%02d %s\n", i - skip, sym);
+    }
+    fflush(stderr);
+}

@@ -54,6 +54,14 @@
 
 #endif
 
+/* VitaSDK's newlib <signal.h> has no siginfo_t payload, no sa_sigaction and no
+ * SA_SIGINFO/SA_ONSTACK, so that port installs a plain sa_handler instead. */
+#if defined(__vita__) || defined(__PSP2__)
+#define DS_HAVE_SIGINFO 0
+#else
+#define DS_HAVE_SIGINFO 1
+#endif
+
 static char         g_dump_dir[512] = ".";
 static char         g_last_report[640];
 static dbg_crash_fn g_hook = NULL;
@@ -185,6 +193,7 @@ void dbg_install_crash_handler(const char *dump_dir) {
 
 #else /* POSIX */
 
+#if DS_HAVE_SIGINFO
 static void crash_handler(int sig, siginfo_t *si, void *uc) {
     (void)uc;
     char detail[128];
@@ -212,12 +221,27 @@ static void crash_handler(int sig, siginfo_t *si, void *uc) {
     signal(sig, SIG_DFL);
     raise(sig);
 }
+#else /* !DS_HAVE_SIGINFO */
+static void crash_handler(int sig) {
+    char detail[128];
+    snprintf(detail, sizeof detail, "%s (%d)", signame(sig), sig);
+    if (emit_report("signal", detail, NULL) && g_hook && g_last_report[0])
+        g_hook(g_last_report);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+#endif /* DS_HAVE_SIGINFO */
 
 static void install_one(int sig, struct sigaction *old) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
+#if DS_HAVE_SIGINFO
     sa.sa_sigaction = crash_handler;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+#else
+    sa.sa_handler = crash_handler;
+    sa.sa_flags = 0;
+#endif
     sigemptyset(&sa.sa_mask);
     sigaction(sig, &sa, old);
 }
@@ -227,6 +251,7 @@ void dbg_install_crash_handler(const char *dump_dir) {
     ds_mkdir(g_dump_dir);
     if (g_installed) return;
 
+#if DS_HAVE_SIGINFO
     /* a dedicated alternate stack keeps the handler alive on stack overflow.
        A fixed size is used on purpose: SIGSTKSZ is not a constant on modern
        glibc (it expands to a sysconf() call), so it cannot size an array. */
@@ -236,6 +261,7 @@ void dbg_install_crash_handler(const char *dump_dir) {
     ss.ss_size = sizeof altstack;
     ss.ss_flags = 0;
     sigaltstack(&ss, NULL);
+#endif
 
     install_one(SIGSEGV, &g_old_segv);
     install_one(SIGABRT, &g_old_abrt);
