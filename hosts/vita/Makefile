@@ -42,7 +42,7 @@ $(OUT)/eboot.bin: $(OUT)/demonstar.elf
 	$(VITASDK)/bin/vita-elf-create $< $(OUT)/demonstar.velf
 	$(VITASDK)/bin/vita-make-fself -c -s $(OUT)/demonstar.velf $@
 
-$(OUT)/param.sfo: Makefile
+$(OUT)/param.sfo:
 	@mkdir -p $(OUT)
 	$(VITASDK)/bin/vita-mksfoex -s TITLE_ID=$(TITLE_ID) -s APP_VER=01.05 -d ATTRIBUTE2=12 "DemonStar" $@
 

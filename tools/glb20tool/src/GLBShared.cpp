@@ -4,6 +4,7 @@
  *      Author: Michelle
  */
 
+#include <stdint.h>
 #include "GLBShared.hpp"
 #include "GLB.hpp"
 

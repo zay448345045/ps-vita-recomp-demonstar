@@ -183,7 +183,12 @@ jobs:
           cmake -S . -B build -G Ninja -DDS_PLATFORM="${{ matrix.platform }}" $tc ${{ matrix.extra }}
           grep -E "^(DS_PLATFORM|CMAKE_C_COMPILER|CMAKE_BUILD_TYPE):" build/CMakeCache.txt || true
       - name: build
-        run: cmake --build build --parallel "$(nproc)"
+        # -k 0 keeps ninja going after the first error so one run reports
+        # every broken translation unit instead of only the first.
+        run: |
+          set -o pipefail
+          cmake --build build --parallel "$(nproc)" -- -k 0 2>&1 | tee "build-${{ matrix.name }}.log"
+
       - name: list outputs
         run: |
           ls -l build/bin || true

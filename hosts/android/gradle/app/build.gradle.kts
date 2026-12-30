@@ -7,7 +7,9 @@ plugins {
 android {
     namespace = "com.demonstar.port"
     compileSdk = 34
-    buildToolsVersion = System.getenv("DS_BUILD_TOOLS_VERSION")
+    // Null-safe: Kotlin DSL throws "getenv(...) must not be null" when the
+    // platform-typed result is assigned to a non-null property.
+    System.getenv("DS_BUILD_TOOLS_VERSION")?.takeIf { it.isNotBlank() }?.let { buildToolsVersion = it }
 
     defaultConfig {
         applicationId = "com.demonstar.port"

@@ -18,10 +18,10 @@ android {
     }
 
     sourceSets.getByName("main") {
-        manifest.srcFile("../../AndroidManifest.xml")
-        java.srcDirs("../../java")
-        assets.srcDirs("../../assets")
-        res.srcDirs("../../res")
+        manifest.srcFile("../AndroidManifest.xml")
+        java.srcDirs("../java")
+        assets.srcDirs("../assets")
+        res.srcDirs("../res")
     }
 
     buildTypes {

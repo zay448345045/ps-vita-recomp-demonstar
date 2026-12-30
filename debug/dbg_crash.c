@@ -27,8 +27,11 @@
 
 #include <windows.h>
 #include <direct.h>
+#include <fcntl.h>
 #include <io.h>
 #include <process.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #define ds_open(path) _open((path), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, _S_IREAD | _S_IWRITE)
 #define ds_write      _write
 #define ds_close      _close
