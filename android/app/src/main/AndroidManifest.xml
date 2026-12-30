@@ -1,0 +1,54 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!--
+  Reconstructed from the binary AndroidManifest.xml of
+  "Demonstar _ AE (Free)_0.1.0 Beta Build 3.apk".
+
+  Recovered values of the original manifest:
+    package            com.OGR.ds_alpha_ads
+    versionCode        10315
+    versionName        0.1.0 Beta Build 3
+    compileSdkVersion  29   (raised to 34 here, required by current AGP)
+    minSdkVersion      23
+    application label  Demonstar : AE (Free)
+    activity           com.OGR.ds_alpha_ads.MainActivity
+                       launchMode=singleTop screenOrientation=portrait
+                       configChanges=0x00000FB4 (4020)
+    supports-screens   anyDensity/small/normal/large/resizeable = true
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:hardwareAccelerated="true">
+
+    <uses-sdk android:minSdkVersion="23" />
+
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:resizeable="true"
+        android:smallScreens="true" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <application
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name="com.OGR.ds_alpha_ads.MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Oldroid.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

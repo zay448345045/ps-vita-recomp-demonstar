@@ -1,0 +1,30 @@
+// Oldroid build. Reconstructed from "Demonstar : AE (Free)_0.1.0 Beta Build 3.apk"
+// (Cordova 9.0.0 host + Construct 2 HTML5 game payload).
+
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.3'
+    }
+}
+
+// Keep build output out of the android/ directory, same layout convention as
+// skynettx/raptor and Alexbeav/raptor-reclawed.
+buildDir = file("distribution/${rootProject.name}/${project.name}")
+subprojects {
+    buildDir = file("../distribution/${rootProject.name}/${project.name}")
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

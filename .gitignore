@@ -1,0 +1,17 @@
+# Gradle / Android build output
+android/distribution/
+android/.gradle/
+android/build/
+android/app/build/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+
+# CMake host build
+build-*/
+
+# OS noise
+.DS_Store
+Thumbs.db

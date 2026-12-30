@@ -1,0 +1,78 @@
+name: android-debug
+
+on:
+  push:
+    branches: [ oldroid, main ]
+  workflow_dispatch:
+    inputs:
+      build_native_tools:
+        description: "Also build demonator / glb20tool for the Android ABI"
+        type: boolean
+        default: false
+
+jobs:
+  apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" > /dev/null
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Assemble debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: oldroid-debug-apk
+          path: android/distribution/oldroid/app/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  native-tools:
+    name: Build native tools (demonator / glb20tool)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.build_native_tools
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Smoke test
+        run: |
+          ./build/bin/demonator 2>&1 | head -5 || true
+          ./build/bin/glb20tool 2>&1 | head -5 || true
+
+      - name: Upload tools
+        uses: actions/upload-artifact@v4
+        with:
+          name: oldroid-native-tools
+          path: build/bin/*
+          if-no-files-found: error
