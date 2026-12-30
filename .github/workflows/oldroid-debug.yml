@@ -1,8 +1,8 @@
-name: android-debug
+name: oldroid-debug
 
 on:
   push:
-    branches: [ oldroid, main ]
+    branches: [ oldroid ]
   workflow_dispatch:
     inputs:
       build_native_tools:
