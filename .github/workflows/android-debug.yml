@@ -1,0 +1,49 @@
+name: Android debug build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, debug]
+    paths:
+      - 'android/**'
+      - 'rt/**'
+      - 'games/**'
+      - '.github/workflows/android-debug.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+
+      - name: Check game data
+        run: |
+          echo "gen dir:"; ls -la gen || true
+          echo "games/ds1:"; ls -la games/ds1 || true
+          if [ ! -f gen/stubs.c ]; then
+            echo "::warning::gen/ is missing - the recompiled game code must be generated from ds.exe before an APK can be produced"
+          fi
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: demonstar-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
