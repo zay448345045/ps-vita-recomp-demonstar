@@ -13,6 +13,10 @@
 #include <android/log.h>
 #endif
 
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
 #define DBG_TAIL_CAP 8192
 
 static dbg_level_t g_level = DBG_INFO;
@@ -37,7 +41,16 @@ static const char *level_name(dbg_level_t lv) {
 }
 
 uint64_t dbg_now_us(void) {
-#if defined(CLOCK_MONOTONIC)
+#if defined(_WIN32)
+    /* mingw-w64 does not ship clock_gettime() in every configuration, so the
+     * documented QueryPerformanceCounter path is used on Windows. */
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    if (freq.QuadPart == 0) return (uint64_t)GetTickCount64() * 1000ull;
+    QueryPerformanceCounter(&now);
+    return (uint64_t)((double)now.QuadPart * 1000000.0 / (double)freq.QuadPart);
+#elif defined(CLOCK_MONOTONIC)
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
         return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)(ts.tv_nsec / 1000);
@@ -48,14 +61,17 @@ uint64_t dbg_now_us(void) {
 static void wallclock(char *out, size_t cap) {
     time_t t = time(NULL);
     struct tm tmv;
-    struct timespec ts;
     long ms = 0;
-#if defined(CLOCK_REALTIME)
-    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) ms = ts.tv_nsec / 1000000L;
-#endif
 #if defined(_WIN32)
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    ms = (long)st.wMilliseconds;
     localtime_s(&tmv, &t);
 #else
+#if defined(CLOCK_REALTIME)
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) ms = ts.tv_nsec / 1000000L;
+#endif
     localtime_r(&t, &tmv);
 #endif
     snprintf(out, cap, "%02d:%02d:%02d.%03ld",

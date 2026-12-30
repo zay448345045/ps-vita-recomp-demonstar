@@ -206,10 +206,17 @@ jobs:
       - name: game boot check (expected to stop without ds.exe)
         if: matrix.test
         continue-on-error: true
+        timeout-minutes: 4
         run: |
-          set -eu
+          set -u
           export ASAN_OPTIONS=detect_leaks=0
-          ./build/bin/demonstar 2>&1 | head -20 || true
+          # The runtime keeps its window loop alive while it waits for ds.exe, so
+          # the probe must be bounded: piping straight into `head` never returned
+          # and left every native job hanging until the workflow timeout.
+          rc=0
+          timeout -k 5 30 ./build/bin/demonstar > boot.log 2>&1 || rc=$?
+          echo "runtime exit: $rc (non-zero is expected without ds.exe)"
+          head -20 boot.log
       - name: stage
         run: |
           set -eu

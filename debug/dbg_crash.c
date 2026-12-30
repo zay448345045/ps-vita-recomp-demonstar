@@ -67,7 +67,7 @@ static char         g_last_report[640];
 static dbg_crash_fn g_hook = NULL;
 static int          g_installed = 0;
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && DS_HAVE_SIGINFO
 static struct sigaction g_old_segv, g_old_abrt, g_old_bus, g_old_ill, g_old_fpe;
 #endif
 
@@ -232,19 +232,21 @@ static void crash_handler(int sig) {
 }
 #endif /* DS_HAVE_SIGINFO */
 
+#if DS_HAVE_SIGINFO
 static void install_one(int sig, struct sigaction *old) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
-#if DS_HAVE_SIGINFO
     sa.sa_sigaction = crash_handler;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-#else
-    sa.sa_handler = crash_handler;
-    sa.sa_flags = 0;
-#endif
     sigemptyset(&sa.sa_mask);
     sigaction(sig, &sa, old);
 }
+#else
+/* newlib on this target declares neither sigaction() nor struct sigaction in
+ * any usable form, so the handler is installed through signal() and previous
+ * handlers cannot be chained. */
+static void install_one(int sig) { signal(sig, crash_handler); }
+#endif
 
 void dbg_install_crash_handler(const char *dump_dir) {
     if (dump_dir && *dump_dir) snprintf(g_dump_dir, sizeof g_dump_dir, "%s", dump_dir);
@@ -263,12 +265,22 @@ void dbg_install_crash_handler(const char *dump_dir) {
     sigaltstack(&ss, NULL);
 #endif
 
+#if DS_HAVE_SIGINFO
     install_one(SIGSEGV, &g_old_segv);
     install_one(SIGABRT, &g_old_abrt);
     install_one(SIGILL,  &g_old_ill);
     install_one(SIGFPE,  &g_old_fpe);
 #if defined(SIGBUS)
     install_one(SIGBUS,  &g_old_bus);
+#endif
+#else
+    install_one(SIGSEGV);
+    install_one(SIGABRT);
+    install_one(SIGILL);
+    install_one(SIGFPE);
+#if defined(SIGBUS)
+    install_one(SIGBUS);
+#endif
 #endif
     g_installed = 1;
     DBG_INFOF("crash handler installed, dumps in %s", g_dump_dir);

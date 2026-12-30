@@ -9,7 +9,9 @@ OPT?=-O2
 CFLAGS=$(OPT) -mcpu=cortex-a9 -mfpu=neon -mtune=cortex-a9 -fno-strict-aliasing -fwrapv \
        -ffunction-sections -Icore -Igen -Ihosts/vita -Idebug -Imod -w
 
-CORE_SRC=$(filter-out core/host_linux.c core/host_android.c core/synth_null.c core/stub_gen.c,$(wildcard core/*.c))
+# core/host_vita.c is the pre-unified copy; the Vita host lives in hosts/vita.
+# Both were being compiled, which broke the link with 'multiple definition of host_fatal'.
+CORE_SRC=$(filter-out core/host_linux.c core/host_android.c core/host_vita.c core/synth_null.c core/stub_gen.c,$(wildcard core/*.c))
 DBG_SRC=$(wildcard debug/*.c)
 MOD_SRC=$(wildcard mod/*.c)
 RT=$(CORE_SRC) gen/stubs.c hosts/vita/host_vita.c $(DBG_SRC) $(MOD_SRC)
