@@ -18,6 +18,6 @@ endif()
 
 add_library(demonstar SHARED ${RT_SOURCES} ${GEN_SOURCES})
 
-target_include_directories(demonstar PRIVATE ${ROOT}/rt ${ROOT})
-target_compile_options(demonstar PRIVATE -O2 -fno-strict-aliasing -Wno-unused-parameter)
+target_include_directories(demonstar PRIVATE ${ROOT}/rt ${ROOT}/gen ${ROOT})
+target_compile_options(demonstar PRIVATE -O2 -fno-strict-aliasing -fwrapv -Wno-unused-parameter)
 target_link_libraries(demonstar log android aaudio m)
