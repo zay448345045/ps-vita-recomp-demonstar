@@ -1,0 +1,18 @@
+add_library(ds_mod STATIC mod_loader.c mod_assets.c mod_hooks.c)
+target_include_directories(ds_mod PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_options(ds_mod PRIVATE ${DS_COMMON_C_FLAGS})
+if(NOT VITA)
+    target_link_libraries(ds_mod PUBLIC ${CMAKE_DL_LIBS})
+endif()
+ds_apply_sanitizer_flags(ds_mod)
+
+if(DS_BUILD_MOD_EXAMPLES AND NOT VITA)
+    add_subdirectory(examples/hello_mod)
+endif()
+
+if(DS_BUILD_MOD_TESTS AND NOT VITA AND NOT ANDROID)
+    add_executable(mod_smoke tests/mod_smoke.c)
+    target_compile_options(mod_smoke PRIVATE ${DS_COMMON_C_FLAGS})
+    target_link_libraries(mod_smoke PRIVATE ds_mod)
+    set_target_properties(mod_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+endif()

@@ -1,0 +1,15 @@
+gen/
+build/
+vbuild/
+abuild/
+games/*/*
+!games/*/.keep
+*.sf2
+*.vpk
+__pycache__/
+.gradle/
+local.properties
+*.iml
+.idea/
+android/app/.cxx/
+android/.kotlin/

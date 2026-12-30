@@ -1,0 +1,5 @@
+add_library(demonstar SHARED host_android.c)
+set_target_properties(demonstar PROPERTIES OUTPUT_NAME demonstar)
+target_compile_options(demonstar PRIVATE ${DS_COMMON_C_FLAGS})
+target_link_libraries(demonstar PRIVATE ds_core ds_debug ds_mod log android aaudio m dl)
+ds_apply_sanitizer_flags(demonstar)

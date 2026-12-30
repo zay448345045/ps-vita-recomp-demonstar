@@ -1,0 +1,10 @@
+{
+  "id": "hello_mod",
+  "name": "Hello Mod",
+  "version": "1.0.0",
+  "author": "demonstar-unified",
+  "description": "Reference plugin showing the mod ABI: asset overlay, frame callback, guest memory patch.",
+  "api_version": 1,
+  "entry": "ds_mod_query",
+  "library": "hello_mod.so"
+}

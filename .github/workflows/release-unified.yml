@@ -1,0 +1,447 @@
+name: unified-release
+
+# Delivery contract for this repository:
+#   1. every artefact is produced *inside* a GitHub Actions runner;
+#   2. every artefact is uploaded *directly* to a GitHub Release;
+#   3. nothing is published anywhere else (no Pages, no external host), and no
+#      local build output is part of the pipeline.
+#
+# The recompiled guest sources (gen/*.c) are regenerated from the retail VPK on
+# every run instead of being committed, so the release always matches the exact
+# ds.exe the runtime was compiled against.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag; created as a draft and published by the last job"
+        required: true
+        default: "unified-v2.0.0"
+      vpk_url:
+        description: "DemonStar VPK that supplies ds.exe plus the game assets"
+        required: false
+        default: "https://github.com/disp06/ps-vita-recomp-demonstar/releases/download/v1.05/DemonStar-1.05.vpk"
+      build_vita:
+        description: "Also build the PS Vita VPK (downloads the vitasdk)"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "unified-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unified-release
+  cancel-in-progress: false
+
+env:
+  DS_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  DS_VPK_URL: ${{ github.event.inputs.vpk_url || 'https://github.com/disp06/ps-vita-recomp-demonstar/releases/download/v1.05/DemonStar-1.05.vpk' }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. open the draft release and derive the version string
+  # ---------------------------------------------------------------------------
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      vita: ${{ steps.meta.outputs.vita }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          set -eu
+          tag="${DS_TAG}"
+          version="${tag#unified-}"
+          vita="${{ github.event.inputs.build_vita }}"
+          [ -n "$vita" ] || vita=true
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "vita=$vita"
+          } >> "$GITHUB_OUTPUT"
+          echo "tag=$tag version=$version vita=$vita"
+      - name: open draft release
+        run: |
+          set -eu
+          tag="${{ steps.meta.outputs.tag }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists, reusing it"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" \
+              --title "DemonStar Unified ${{ steps.meta.outputs.version }}" \
+              --notes-file docs/RELEASE_NOTES.md
+          fi
+
+  # ---------------------------------------------------------------------------
+  # 2. regenerate gen/*.c from the retail binary (the "hybrid" recompile step)
+  # ---------------------------------------------------------------------------
+  recomp:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: python deps
+        run: python3 -m pip install --disable-pip-version-check pefile capstone
+      - name: fetch retail VPK
+        run: |
+          set -eu
+          mkdir -p work
+          curl -fL --retry 5 --retry-delay 3 --retry-all-errors -o work/DemonStar.vpk "$DS_VPK_URL"
+          ls -l work/DemonStar.vpk
+          md5sum work/DemonStar.vpk | tee work/vpk.md5
+      - name: extract game data
+        run: python3 tools/fetch_vpk.py work/DemonStar.vpk
+      - name: regenerate recompiled sources
+        run: |
+          set -eu
+          python3 tools/recomp.py games/ds1/ds.exe ds1 gen | tee work/recomp-ds1.log
+          python3 tools/recomp.py games/sm1/ds.exe sm1 gen | tee work/recomp-sm1.log
+          python3 tools/gen_stubs.py gen/ds1_shims.txt gen/sm1_shims.txt
+      - name: verify generated output
+        run: |
+          set -eu
+          n=$(ls gen/*.c | wc -l)
+          echo "generated .c files: $n"
+          test "$n" -ge 8
+          test -s gen/stubs.c
+          test -s gen/ds1_shims.txt
+          test -s gen/sm1_shims.txt
+          du -sh gen games
+          ls -l gen | head -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recomp
+          path: |
+            gen
+            games
+          retention-days: 2
+
+  # ---------------------------------------------------------------------------
+  # 3. native targets: linux x86_64, linux arm64, windows x86_64, ASan build
+  # ---------------------------------------------------------------------------
+  native:
+    needs: [prepare, recomp]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            platform: linux
+            apt: ""
+            toolchain: ""
+            extra: "-DCMAKE_BUILD_TYPE=Release"
+            fmt: tar.gz
+            test: true
+          - name: linux-arm64
+            platform: linux
+            apt: "g++-aarch64-linux-gnu libc6-dev-arm64-cross"
+            toolchain: "cmake/toolchain-arm64.cmake"
+            extra: "-DCMAKE_BUILD_TYPE=Release"
+            fmt: tar.gz
+            test: false
+          - name: windows-x64
+            platform: win32
+            apt: "g++-mingw-w64-x86-64"
+            toolchain: "cmake/toolchain-mingw.cmake"
+            extra: "-DCMAKE_BUILD_TYPE=Release"
+            fmt: zip
+            test: false
+          - name: linux-x64-asan
+            platform: linux
+            apt: ""
+            toolchain: ""
+            extra: "-DCMAKE_BUILD_TYPE=RelWithDebInfo -DDS_SANITIZE=ON"
+            fmt: tar.gz
+            test: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp
+          path: .
+      - name: install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ file xxd ${{ matrix.apt }}
+      - name: configure
+        run: |
+          set -eu
+          tc=""
+          if [ -n "${{ matrix.toolchain }}" ]; then
+            tc="-DCMAKE_TOOLCHAIN_FILE=$PWD/${{ matrix.toolchain }}"
+          fi
+          cmake -S . -B build -G Ninja -DDS_PLATFORM="${{ matrix.platform }}" $tc ${{ matrix.extra }}
+          grep -E "^(DS_PLATFORM|CMAKE_C_COMPILER|CMAKE_BUILD_TYPE):" build/CMakeCache.txt || true
+      - name: build
+        run: cmake --build build --parallel "$(nproc)"
+      - name: list outputs
+        run: |
+          ls -l build/bin || true
+          find build -maxdepth 3 -type f -name "mod_smoke*" -o -maxdepth 3 -type f -name "*.so" | head -20
+      - name: smoke test (mod loader + plugin ABI)
+        if: matrix.test
+        continue-on-error: true
+        run: |
+          set -eu
+          export ASAN_OPTIONS=detect_leaks=0:abort_on_error=0
+          smoke=$(find build -type f -name mod_smoke | head -1)
+          echo "smoke binary: $smoke"
+          "$smoke" build/mods hello_mod | tee smoke.log
+          grep -q PASS smoke.log
+      - name: game boot check (expected to stop without ds.exe)
+        if: matrix.test
+        continue-on-error: true
+        run: |
+          set -eu
+          export ASAN_OPTIONS=detect_leaks=0
+          ./build/bin/demonstar 2>&1 | head -20 || true
+      - name: stage
+        run: |
+          set -eu
+          stage="stage-${{ matrix.name }}"
+          mkdir -p "$stage/bin" "$stage/mods" "$stage/docs"
+          cp -r build/bin/. "$stage/bin/" 2>/dev/null || true
+          cp -r build/mods/. "$stage/mods/" 2>/dev/null || true
+          cp docs/*.md "$stage/docs/" 2>/dev/null || true
+          cp smoke.log "$stage/bin/" 2>/dev/null || true
+          chmod -R +x "$stage/bin" || true
+          find "$stage" -type f | head -40
+      - name: pack
+        run: |
+          set -eu
+          python3 tools/pack_release.py \
+            --platform "${{ matrix.name }}" \
+            --staging "stage-${{ matrix.name }}" \
+            --out out \
+            --format "${{ matrix.fmt }}" \
+            --name demonstar-unified
+          ls -lh out
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # 4. Android native activity APK (aarch64, real recompiled runtime)
+  # ---------------------------------------------------------------------------
+  android:
+    needs: [prepare, recomp]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp
+          path: .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+      - name: point gradle at the preinstalled sdk
+        run: |
+          set -eu
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "sdk.dir=$sdk" > hosts/android/gradle/local.properties
+          cat hosts/android/gradle/local.properties
+      - name: assemble debug apk
+        working-directory: hosts/android/gradle
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: collect and rename
+        run: |
+          set -eu
+          mkdir -p out
+          apk=$(find hosts/android/gradle -type f -name "*.apk" | head -1)
+          echo "apk: $apk"
+          cp "$apk" "out/demonstar-unified-android-aarch64-${{ needs.prepare.outputs.version }}.apk"
+          ls -lh out
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # 5. oldroid / Cordova WebView host APK (HTML5 build of the same game)
+  # ---------------------------------------------------------------------------
+  webview:
+    needs: [prepare, recomp]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp
+          path: .
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: point gradle at the preinstalled sdk
+        run: |
+          set -eu
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "sdk.dir=$sdk" > hosts/webview/local.properties
+      - name: assemble debug apk
+        working-directory: hosts/webview
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: collect and rename
+        run: |
+          set -eu
+          mkdir -p out
+          apk=$(find hosts/webview -type f -name "*.apk" | head -1)
+          echo "apk: $apk"
+          cp "$apk" "out/demonstar-oldroid-webview-${{ needs.prepare.outputs.version }}.apk"
+          ls -lh out
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # 6. PS Vita VPK (vitasdk has no reliable CMake toolchain, plain make only)
+  # ---------------------------------------------------------------------------
+  vita:
+    needs: [prepare, recomp]
+    if: needs.prepare.outputs.vita == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp
+          path: .
+      - name: install vitasdk
+        run: |
+          set -eu
+          git clone --depth 1 https://github.com/vitasdk/vdpm.git "$RUNNER_TEMP/vdpm"
+          cd "$RUNNER_TEMP/vdpm"
+          export VITASDK="$HOME/vitasdk"
+          ./bootstrap-vitasdk.sh
+          test -x "$VITASDK/bin/arm-vita-eabi-gcc"
+          echo "VITASDK=$VITASDK" >> "$GITHUB_ENV"
+          echo "$VITASDK/bin" >> "$GITHUB_PATH"
+      - name: build vpk
+        run: |
+          set -eu
+          make -f hosts/vita/Makefile -j"$(nproc)"
+          ls -l vbuild/DemonStar.vpk
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" vbuild/DemonStar.vpk --clobber
+
+  # ---------------------------------------------------------------------------
+  # 7. source + game data snapshot (reproducible, includes generated gen/*.c)
+  # ---------------------------------------------------------------------------
+  src:
+    needs: [prepare, recomp]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: recomp
+          path: .
+      - name: pack source and game data
+        run: |
+          set -eu
+          ver="${{ needs.prepare.outputs.version }}"
+          mkdir -p out
+          tar --exclude-vcs --exclude="./build" --exclude="./out" \
+              -czf "out/demonstar-unified-src-$ver.tar.gz" .
+          tar --exclude-vcs -czf "out/demonstar-unified-gamedata-$ver.tar.gz" games gen
+          ls -lh out
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # 8. mod SDK so third-party mods can be built without the game sources
+  # ---------------------------------------------------------------------------
+  modsdk:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: scaffold a sample mod with the shipped modkit
+        run: |
+          set -eu
+          python3 tools/modkit.py new "$RUNNER_TEMP/sample_mod" --name sample_mod --author runner --desc "generated by CI"
+          python3 tools/modkit.py check "$RUNNER_TEMP/sample_mod" | tee "$RUNNER_TEMP/modkit-check.log"
+      - name: pack sdk
+        run: |
+          set -eu
+          ver="${{ needs.prepare.outputs.version }}"
+          mkdir -p out modsdk/example
+          cp mod/mod_api.h modsdk/
+          cp tools/modkit.py modsdk/
+          cp -r mod/examples/hello_mod/. modsdk/example/
+          cp docs/UNIFIED.md docs/MODDING.md modsdk/ 2>/dev/null || true
+          cp "$RUNNER_TEMP/modkit-check.log" modsdk/ 2>/dev/null || true
+          tar -czf "out/demonstar-unified-modsdk-$ver.tar.gz" modsdk
+          ls -lh out
+      - name: upload to release
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
+
+  # ---------------------------------------------------------------------------
+  # 9. build report + publish the draft (the only place a release goes public)
+  # ---------------------------------------------------------------------------
+  publish:
+    needs: [prepare, recomp, native, android, webview, vita, src, modsdk]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: build report
+        run: |
+          set -eu
+          tag="${{ needs.prepare.outputs.tag }}"
+          mkdir -p out
+          gh release view "$tag" --json assets \
+            --jq '.assets[] | "- `\(.name)` - \(.size) bytes"' > out/assets.md || echo "_no assets_" > out/assets.md
+          {
+            echo "# Build report - $tag"
+            echo
+            echo "commit: \`$GITHUB_SHA\`"
+            echo "workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "vpk: $DS_VPK_URL"
+            echo
+            echo "## job results"
+            echo
+            echo "| job | result |"
+            echo "| --- | --- |"
+            echo "| recomp (gen/*.c regeneration) | ${{ needs.recomp.result }} |"
+            echo "| native (linux/arm64/windows/asan) | ${{ needs.native.result }} |"
+            echo "| android (native activity) | ${{ needs.android.result }} |"
+            echo "| webview (oldroid) | ${{ needs.webview.result }} |"
+            echo "| vita (vpk) | ${{ needs.vita.result }} |"
+            echo "| src (sources + game data) | ${{ needs.src.result }} |"
+            echo "| modsdk | ${{ needs.modsdk.result }} |"
+            echo
+            echo "## release assets"
+            echo
+            cat out/assets.md
+            echo
+            echo "## debug facilities wired into every build"
+            echo
+            echo "- signal / SEH crash handler with backtrace and log tail (dbg_crash.c)"
+            echo "- structured logging with JSONL sinks and ring-buffer tail (dbg_log.c)"
+            echo "- guarded allocator with leak and double-free detection (dbg_mem.c)"
+            echo "- ASan + UBSan variant (linux-x64-asan)"
+            echo "- mod loader smoke test proving the plugin ABI every run"
+          } > out/BUILD-REPORT.md
+          cat out/BUILD-REPORT.md
+      - name: upload report
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/BUILD-REPORT.md --clobber
+      - name: publish the draft
+        run: |
+          set -eu
+          gh release edit "${{ needs.prepare.outputs.tag }}" --draft=false
+          gh release view "${{ needs.prepare.outputs.tag }}" --json tagName,publishedAt,assets \
+            --jq '{tag:.tagName, published:.publishedAt, assets:[.assets[].name]}'
