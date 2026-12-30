@@ -1,0 +1,210 @@
+name: Android build and release
+
+# Android 构建 + runner 直接发布 GitHub Release。
+#
+# 说明：当前源码树尚未包含 Android 宿主层工程（android/ 下的 Gradle 工程、SDL2 host 实现、
+# NDK 交叉编译脚本）。因此在工程落地前，本 workflow 的探测步骤会标记跳过，不产出 APK。
+# 工程一旦放入 android/ 目录，本 workflow 无需改动即可直接产出并发布。
+# 方案细节见 docs/PORTING_PLAN.md。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布标签，例如 v1.06-android'
+        required: true
+        type: string
+      publish:
+        description: '是否直接发布 Release（false 仅上传 artifact）'
+        required: false
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*-android'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      detected: ${{ steps.probe.outputs.found }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - name: Resolve release version
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::未提供发布标签"
+            exit 1
+          fi
+          echo "version=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Detect Android project
+        id: probe
+        run: |
+          set -euo pipefail
+          if [ -f android/settings.gradle.kts ] || [ -f android/settings.gradle ] \
+             || [ -f android/app/build.gradle.kts ] || [ -f android/app/build.gradle ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "Android Gradle 工程已就位，进入构建。"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Android host layer not present"
+              echo ""
+              echo "仓库中未找到 \`android/\` Gradle 工程，Android 宿主层尚未落地，本次不产出 APK。"
+              echo "所需前置见 [docs/PORTING_PLAN.md](../blob/main/docs/PORTING_PLAN.md)："
+              echo ""
+              echo "- \`rt/host.h\` 的 SDL2 host 实现"
+              echo "- NDK 交叉编译脚本与 Gradle 工程"
+              echo "- 触控输入映射"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::未检测到 Android 工程，跳过 APK 构建。"
+          fi
+
+      - name: Stage game assets
+        if: steps.probe.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          # 游戏本体不入库；如配置了 DEMONSTAR_ASSETS_URL 则按需拉取。
+          if [ -n "${DEMONSTAR_ASSETS_URL:-}" ]; then
+            curl -fsSL --retry 3 --retry-delay 5 -o /tmp/assets.zip "$DEMONSTAR_ASSETS_URL"
+            unzip -q -o /tmp/assets.zip -d games/
+            ls -R games | head -40
+          else
+            echo "::warning::未配置 DEMONSTAR_ASSETS_URL，若构建需要游戏资源将失败。"
+          fi
+        env:
+          DEMONSTAR_ASSETS_URL: ${{ secrets.DEMONSTAR_ASSETS_URL }}
+
+      - name: Set up JDK 17
+        if: steps.probe.outputs.found == 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle cache
+        if: steps.probe.outputs.found == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Configure signing
+        if: steps.probe.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            mkdir -p "$HOME/.android-signing"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$HOME/.android-signing/release.jks"
+            {
+              printf 'storeFile=%s\n' "$HOME/.android-signing/release.jks"
+              printf 'storePassword=%s\n' "${ANDROID_STORE_PASSWORD}"
+              printf 'keyAlias=%s\n' "${ANDROID_KEY_ALIAS}"
+              printf 'keyPassword=%s\n' "${ANDROID_KEY_PASSWORD}"
+            } > android/keystore.properties
+            echo "已写入签名配置。"
+          else
+            echo "::warning::未配置签名 secrets，产出的 APK 将为未签名 debug 签名产物。"
+          fi
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Build release APK
+        if: steps.probe.outputs.found == 'true'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Collect artifacts
+        if: steps.probe.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find android -type f -name '*.apk' -path '*release*' -exec cp -v {} dist/ \;
+          # 重命名带上版本号，便于 release 资产识别
+          for f in dist/*.apk; do
+            [ -e "$f" ] || continue
+            base="${f%.apk}"
+            mv "$f" "${base}-${{ steps.meta.outputs.version }}.apk"
+          done
+          ls -l dist
+          test -n "$(ls -A dist)" || { echo "::error::未找到 APK 产物"; exit 1; }
+
+      - name: Upload artifact
+        if: steps.probe.outputs.found == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: demonstar-android-${{ steps.meta.outputs.version }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: |
+          steps.probe.outputs.found == 'true' &&
+          (github.event_name == 'push' || inputs.publish == true)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.meta.outputs.version }}
+          name: DemonStar Android ${{ steps.meta.outputs.version }}
+          body: |
+            Android 构建产物，由 CI runner 直接发布。
+
+            - 标签：`${{ steps.meta.outputs.version }}`
+            - 提交：`${{ github.sha }}`
+            - 资产：见下方附件
+          files: dist/*.apk
+          draft: false
+          prerelease: true
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  notify:
+    name: Summary
+    needs: build
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Write summary
+        run: |
+          {
+            echo "## Android 构建结果"
+            echo ""
+            echo "- 版本：\`${{ needs.build.outputs.version }}\`"
+            echo "- 检出 Android 工程：\`${{ needs.build.outputs.detected }}\`"
+            echo "- 构建状态：\`${{ needs.build.result }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
