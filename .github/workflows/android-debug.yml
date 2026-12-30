@@ -29,12 +29,30 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Fetch game data from the Vita v1.05 vpk
+        env:
+          VPK_URL: https://github.com/disp06/ps-vita-recomp-demonstar/releases/download/v1.05/DemonStar-1.05.vpk
+        run: |
+          set -e
+          curl -fL --retry 3 --retry-all-errors --retry-delay 2 -o /tmp/DemonStar.vpk "$VPK_URL"
+          ls -la /tmp/DemonStar.vpk
+          python3 tools/fetch_vpk.py /tmp/DemonStar.vpk
+
+      - name: Generate recompiled game code
+        run: |
+          set -e
+          python3 -m pip install --user pefile capstone
+          python3 tools/recomp.py games/ds1/ds.exe ds1 gen
+          python3 tools/recomp.py games/sm1/ds.exe sm1 gen
+          python3 tools/gen_stubs.py gen/ds1_shims.txt gen/sm1_shims.txt
+
       - name: Check game data
         run: |
-          echo "gen dir:"; ls -la gen || true
-          echo "games/ds1:"; ls -la games/ds1 || true
+          ls -la gen | head -20
+          ls -la games/ds1 games/sm1
           if [ ! -f gen/stubs.c ]; then
-            echo "::warning::gen/ is missing - the recompiled game code must be generated from ds.exe before an APK can be produced"
+            echo "::error::recompiled code is missing - tools/recomp.py did not produce gen/stubs.c"
+            exit 1
           fi
 
       - name: Build debug APK
